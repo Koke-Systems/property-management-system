@@ -1,2 +1,1 @@
-# property-management-system
-Rental units, tenants, lease management, room allocation, payments, maintenance, occupancy tracking.
+# Build-a-Full-Stack-CRUD-App-using-React-Tailwind-Node-PostgreSQL-Best-practice-Industry-standard
