@@ -382,7 +382,7 @@ router.post("/api/auth/validate-password", async function (req, res) {
 //   2. Deletes all session data
 //   3. Returns success response
 // ================================================================
-/*
+
 router.get("/api/auth/logout", html.requireLoginAPI, async function (req, res) {
     try {
         const loggedInUser = req.session.username;
@@ -408,7 +408,7 @@ router.get("/api/auth/logout", html.requireLoginAPI, async function (req, res) {
         });
     }
 });
-*/
+
 // ================================================================
 // ROUTE: GET Session Status
 // ================================================================
