@@ -8,6 +8,13 @@
     	"mongoDB": {
 		"url": "mongodb://localhost:27017/BMG",
 		"useNewUrlParser": true
+	},
+    "REDIS": {
+		"port": 6379,
+		"host": "localhost",
+		"dbNumber": 6,
+		"orderDB": 7,
+		"redClient": {}
 	}
 
 
