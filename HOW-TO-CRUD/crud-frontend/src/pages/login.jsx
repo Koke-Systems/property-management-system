@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 const API_URL = import.meta.env.VITE_API_URL; // Use the environment variable
 
 const AuthPage = ({ onLogin }) => {
-  const [formData, setFormData] = useState({ email: '', password: '' });
+  const [formData, setFormData] = useState({ username: '', password: '' });
   const [error, setError] = useState('');
   const navigate = useNavigate(); // Hook for navigation
 
@@ -47,10 +47,10 @@ const AuthPage = ({ onLogin }) => {
         {error && <p className="text-red-500 mb-4">{error}</p>}
         <form onSubmit={handleSubmit} className="space-y-4">
           <input
-            type="email"
-            name="email"
-            placeholder="Email"
-            value={formData.email}
+            type="username"
+            name="username"
+            placeholder="usernmae"
+            value={formData.username}
             onChange={handleChange}
             required
             className="w-full px-4 py-2 border rounded"

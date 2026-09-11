@@ -10,7 +10,6 @@ var fs = require("fs");
 var moment = require("moment");
 var async = require("async");
 var formidable = require("formidable");
-var session = require("cookie-session");
 var bodyParser = require("body-parser");
 var connectDB = require('./config/db.js');
 
@@ -28,12 +27,10 @@ var ProcName = "PropertyManagement";
 
 dotenv.config();
 
-// ✅ FIXED: "require" not "requre"
 var conf = require("./config/sysconfig");
 
-// ✅ FIXED: Use config properly
-var dbUrl = conf.mongoDB ? conf.mongoDB.url : process.env.MONGODB_URI;
-var port = process.env.PORT || conf.ui_port || 3000;  // ✅ FIXED: "process" not "processs"
+var dbUrl = conf.mongoDB ? conf.mongoDB.url : process.env.MONGO_URI;
+var port = process.env.PORT || conf.ui_port || 3000;
 var clientURL = process.env.CLIENT_URL || "http://localhost:5173";
 
 var app = express();
@@ -54,29 +51,15 @@ app.use(bodyParser.urlencoded({ extended: false }));
 app.use(bodyParser.text());
 
 // ================================================================
-// CORS
+// CORS - Allow React Vite with JWT
 // ================================================================
 
 app.use(cors({
   origin: clientURL,
   methods: ["GET", "POST", "PUT", "DELETE"],
-  credentials: true
+  credentials: true,
+  allowedHeaders: ["Content-Type", "Authorization"]
 }));
-
-// ================================================================
-// SESSION MANAGEMENT
-// ================================================================
-
-var SessionActive = conf.SessionTimeoutMin ? conf.SessionTimeoutMin : 30;
-app.use(
-  session({
-    name: "session",
-    keys: [process.env.SESSION_SECRET || "eg[isfd-8yF9-7w2315df{}+Ijsli;;to8"],
-    maxAge: SessionActive * 60 * 1000,
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production" ? true : false,
-  })
-);
 
 // ================================================================
 // REQUEST LOGGING MIDDLEWARE
@@ -91,46 +74,51 @@ app.use(function(req, res, next) {
 });
 
 // ================================================================
-// DB CONNECTION - ✅ FIXED: Only ONE definition
+// DB CONNECTION - ✅ UPDATED for Mongoose 7+
 // ================================================================
 
 function DbConnect() {
   if (dbUrl) {
-    mongoose.connect(dbUrl, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true
-    });
-    log.WriteToFile(ProcName, "Attempting MongoDB connection...");
+    // ✅ REMOVED deprecated options: useNewUrlParser, useUnifiedTopology
+    mongoose.connect(dbUrl)
+      .then(() => {
+        log.WriteToFile(ProcName, "✅ MongoDB: Connection Established.");
+        if (FirstConnect) {
+          const server = app.listen(port);
+          server.keepAliveTimeout = 65000;
+          server.headersTimeout = 66000;
+          FirstConnect = false;
+          log.WriteToFile(ProcName, `🚀 Server running at http://localhost:${port}/`);
+          log.WriteToFile(ProcName, `📊 Environment: ${process.env.NODE_ENV || 'development'}`);
+        }
+      })
+      .catch(err => {
+        log.WriteToFile(ProcName, `❌ MongoDB: Connection Error: ${err.message}`);
+        setTimeout(DbConnect, 10000);
+      });
   } else {
     log.WriteToFile(ProcName, "ERROR: No MongoDB URL found!");
   }
 }
 
+// ✅ UPDATED: Mongoose 7+ uses promises, not callbacks
 function DbDisconnect() {
-  mongoose.connection.close(function() {
-    log.WriteToFile(ProcName, "Cleared DB Link");
-    setTimeout(function() {
-      log.WriteToFile(ProcName, "Attempting DB Reconnection...");
-      DbConnect();
-    }, 10000);
-  });
+  mongoose.connection.close()
+    .then(() => {
+      log.WriteToFile(ProcName, "Cleared DB Link");
+      setTimeout(function() {
+        log.WriteToFile(ProcName, "Attempting DB Reconnection...");
+        DbConnect();
+      }, 10000);
+    })
+    .catch(err => {
+      log.WriteToFile(ProcName, `❌ Disconnect error: ${err.message}`);
+    });
 }
 
 // ================================================================
-// DB EVENT HANDLERS - ✅ FIXED: Only ONE definition
+// DB EVENT HANDLERS - ✅ UPDATED
 // ================================================================
-
-mongoose.connection.on("connected", function() {
-  log.WriteToFile(ProcName, "✅ MongoDB: Connection Established.");
-  if (FirstConnect) {
-    const server = app.listen(port);
-    server.keepAliveTimeout = 65000;
-    server.headersTimeout = 66000;
-    FirstConnect = false;
-    log.WriteToFile(ProcName, `🚀 Server running at http://localhost:${port}/`);
-    log.WriteToFile(ProcName, `📊 Environment: ${process.env.NODE_ENV || 'development'}`);
-  }
-});
 
 mongoose.connection.on("error", function(err) {
   log.WriteToFile(ProcName, `❌ MongoDB: Connection Error: ${err.message}`);
@@ -146,12 +134,10 @@ mongoose.connection.on("disconnected", function() {
 DbConnect();
 
 // ================================================================
-// PROPERTY MANAGEMENT ROUTES
+// PROPERTY MANAGEMENT ROUTES - JWT ONLY
 // ================================================================
 
-// ✅ IMPORT YOUR ROUTES
-var  loginRoutes = require('./routes/login/loginRouter.js');
-//var authRoutes = require('./routes/auth');
+var authRoutes = require('./routes/auth');
 var clientRoutes = require('./routes/clients');
 var propertyRoutes = require('./routes/properties');
 var roomRoutes = require('./routes/rooms');
@@ -159,15 +145,13 @@ var paymentRoutes = require('./routes/payments');
 var eventRoutes = require('./routes/events');
 var workerRoutes = require('./routes/workerRoutes');
 
-// ✅ USE YOUR ROUTES
-app.use(loginRoutes);
-//app.use('/api/auth', authRoutes);
-app.use('/api/clients', clientRoutes);
-app.use('/api/properties', propertyRoutes);
-app.use('/api/rooms', roomRoutes);
-app.use('/api/payments', paymentRoutes);
-app.use('/api/events', eventRoutes);
-app.use('/api/workers', workerRoutes);
+app.use( authRoutes);
+app.use( clientRoutes);
+app.use(propertyRoutes);
+app.use( roomRoutes);
+app.use( paymentRoutes);
+app.use( eventRoutes);
+app.use( workerRoutes);
 
 // ================================================================
 // HEALTH CHECK
