@@ -139,8 +139,8 @@ DbConnect();
 
 var authRoutes = require('./routes/auth');
 var clientRoutes = require('./routes/clients');
-var propertyRoutes = require('./routes/properties');
-var roomRoutes = require('./routes/rooms');
+var propertyRoutes = require('./routes/property.js');
+var roomRoutes = require('./routes/room.js');
 var paymentRoutes = require('./routes/payments');
 var eventRoutes = require('./routes/events');
 var workerRoutes = require('./routes/workerRoutes');

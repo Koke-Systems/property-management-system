@@ -129,7 +129,7 @@ router.post("/api/auth/login", async function (req, res) {
             `User ${User.UserID} logged in`,
             User.UserID
         );
-
+console.log("Login successful:", User);
         res.json({
             success: true,
             message: "Login successful",
