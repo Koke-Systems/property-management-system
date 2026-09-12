@@ -111,6 +111,9 @@ router.post("/api/DTGetPropertyData", verifyToken, async function (req, res) {
 router.get("/api/properties/:id", verifyToken, async function (req, res) {
     try {
         const { id } = req.params;
+
+
+        
         console.log("📋 Get property:", id);
 
         const result = await property.FindOneAsync({ _id: id });

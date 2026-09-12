@@ -1,102 +1,183 @@
 // ================================================================
-// frontend/src/pages/Rooms.jsx
+// frontend/src/pages/Properties.jsx
 // ================================================================
 
 import { useState, useEffect } from 'react';
 import api from '../services/api';  // ✅ JWT-enabled axios
-import NavBar from '../components/room/roomnavbar';
-import ModalForm from '../components/room/modalForm';
-import RoomCard from '../components/room/roomCard';
+import Navbar from '../components/property/Navbar';
+import PropertyCard from '../components/property/PropertyCard';
 
-// Helper to group rooms by propertyId
-function groupRoomsByProperty(rooms) {
-    const grouped = {};
-    rooms.forEach(room => {
-        if (!grouped[room.propertyId]) {
-            grouped[room.propertyId] = { propertyId: room.propertyId, rooms: [] };
-        }
-        grouped[room.propertyId].rooms.push(room);
-    });
-    return Object.values(grouped);
-}
-
-export default function Rooms() {
-    const [isOpen, setIsOpen] = useState(false);
-    const [modalMode, setModalMode] = useState('add');
+export default function Properties() {
+    const [properties, setProperties] = useState([]);
     const [searchTerm, setSearchTerm] = useState('');
-    const [roomData, setRoomData] = useState(null);
-    const [allRooms, setAllRooms] = useState([]);
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [mode, setMode] = useState('add');
+    const [currentProperty, setCurrentProperty] = useState(null);
+    const [name, setName] = useState('');
+    const [location, setLocation] = useState('');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
-    // ✅ Fetch rooms (backend returns plain array)
-    const fetchRooms = async () => {
+    // ================================================================
+    // FETCH PROPERTIES + ROOM SUMMARY
+    // ================================================================
+    const fetchProperties = async () => {
         try {
             setLoading(true);
-            const response = await api.get('/api/rooms');
-            // ✅ Backend returns array directly
-            setAllRooms(response.data || []);
+
+            // ✅ Fetch both in parallel using `api` (JWT attached)
+            const [propertiesRes, summaryRes] = await Promise.all([
+                api.get('/api/properties'),
+                api.get('/api/rooms/availability-summary'),
+            ]);
+
+            console.log('📦 Properties raw:', propertiesRes.data);
+            console.log('📦 Summary raw:', summaryRes.data);
+
+            // ✅ Handle both response shapes (array OR { properties: [...] })
+            const propertiesArray = Array.isArray(propertiesRes.data)
+                ? propertiesRes.data
+                : propertiesRes.data.properties || [];
+
+            const summaryArray = Array.isArray(summaryRes.data)
+                ? summaryRes.data
+                : summaryRes.data.summary || [];
+
+            // ✅ Build map
+            const propertyMap = new Map();
+
+            propertiesArray.forEach((prop) => {
+                propertyMap.set(prop._id, {
+                    ...prop,
+                    totalRooms: 0,
+                    availableRooms: 0,
+                    occupiedRooms: 0,
+                    roomTypes: [],
+                });
+            });
+
+            // ✅ Merge summary data
+            summaryArray.forEach((summary) => {
+                const property = propertyMap.get(summary.propertyId);
+                if (property) {
+                    property.totalRooms = summary.totalRooms || 0;
+                    property.availableRooms = summary.availableRooms || 0;
+                    property.occupiedRooms = summary.occupiedRooms || 0;
+                    property.roomTypes = summary.roomTypes || [];
+                }
+            });
+
+            setProperties(Array.from(propertyMap.values()));
             setError(null);
+
         } catch (err) {
-            console.error('Error fetching rooms:', err.message);
-            setError(err.response?.data?.message || 'Failed to load rooms');
+            console.error('❌ Failed to load properties:', err);
+            setError(err.response?.data?.message || 'Failed to load properties');
         } finally {
             setLoading(false);
         }
     };
 
     useEffect(() => {
-        fetchRooms();
+        fetchProperties();
     }, []);
 
-    const handleOpen = (mode, room = null) => {
-        setRoomData(room);
-        setModalMode(mode);
-        setIsOpen(true);
+    // ================================================================
+    // MODAL CONTROLS
+    // ================================================================
+    const openModal = (mode = 'add', property = null) => {
+        setMode(mode);
+        setCurrentProperty(property);
+        setName(property?.name || '');
+        setLocation(property?.location || '');
+        setIsModalOpen(true);
     };
 
-    // ✅ Create or update room
-    const handleSubmit = async (newRoomData) => {
+    const closeModal = () => {
+        setIsModalOpen(false);
+        setName('');
+        setLocation('');
+        setCurrentProperty(null);
+    };
+
+    // ================================================================
+    // SUBMIT (CREATE / UPDATE)
+    // ================================================================
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+
+        // ✅ Auto-generate _id for new properties
+        const propertyData = mode === 'add'
+            ? {
+                _id: `PROP${Date.now()}`,
+                name,
+                location,
+                type: 'GuestHouse',
+                status: 'Active',
+            }
+            : { name, location };
+
         try {
-            if (modalMode === 'add') {
-                const response = await api.post('/api/rooms', newRoomData);
-                // ✅ Backend returns the room object directly
-                setAllRooms((prev) => [...prev, response.data]);
-            } else {
-                const response = await api.put(
-                    `/api/rooms/${roomData._id}`,
-                    newRoomData
+            if (mode === 'edit' && currentProperty) {
+                const res = await api.put(
+                    `/api/properties/${currentProperty._id}`,
+                    propertyData
                 );
-                // ✅ Backend returns the updated room object
-                setAllRooms((prev) =>
-                    prev.map((room) =>
-                        room._id === roomData._id ? response.data : room
+
+                // ✅ Backend returns { success, property } — extract
+                const updatedProp = res.data.property || res.data;
+
+                setProperties((prev) =>
+                    prev.map((p) =>
+                        p._id === currentProperty._id
+                            ? { ...p, ...updatedProp }
+                            : p
                     )
                 );
+            } else {
+                const res = await api.post('/api/properties', propertyData);
+
+                // ✅ Backend returns { success, property } — extract
+                const newProp = res.data.property || res.data;
+
+                setProperties((prev) => [
+                    ...prev,
+                    {
+                        ...newProp,
+                        totalRooms: 0,
+                        availableRooms: 0,
+                        occupiedRooms: 0,
+                        roomTypes: [],
+                    },
+                ]);
             }
-            setIsOpen(false);
-        } catch (error) {
-            console.error('Error submitting room:', error);
-            alert(error.response?.data?.message || 'Failed to save room');
+            closeModal();
+        } catch (err) {
+            console.error('❌ Failed to save property:', err);
+            alert(err.response?.data?.message || 'Failed to save property');
         }
     };
 
-    // ✅ Filter by room number OR property name
-    const filteredRooms = allRooms.filter(room => {
-        const term = searchTerm.toLowerCase();
-        return (
-            (room.number && room.number.toLowerCase().includes(term)) ||
-            (room.propertyName && room.propertyName.toLowerCase().includes(term))
-        );
-    });
+    // ================================================================
+    // SEARCH FILTER
+    // ================================================================
+    const filteredProps = properties.filter((p) =>
+        `${p.name} ${p.location}`
+            .toLowerCase()
+            .includes(searchTerm.toLowerCase())
+    );
 
-    const groupedRooms = groupRoomsByProperty(filteredRooms);
-
-    // ✅ Loading state
+    // ================================================================
+    // LOADING STATE
+    // ================================================================
     if (loading) {
         return (
             <>
-                <NavBar onOpen={() => handleOpen('add')} onSearch={setSearchTerm} />
+                <Navbar
+                    searchTerm={searchTerm}
+                    setSearchTerm={setSearchTerm}
+                    onAddClick={() => openModal('add')}
+                />
                 <div className="flex justify-center items-center h-64">
                     <span className="loading loading-spinner loading-lg"></span>
                 </div>
@@ -104,64 +185,89 @@ export default function Rooms() {
         );
     }
 
+    // ================================================================
+    // RENDER
+    // ================================================================
     return (
         <>
-            <NavBar onOpen={() => handleOpen('add')} onSearch={setSearchTerm} />
+            <Navbar
+                searchTerm={searchTerm}
+                setSearchTerm={setSearchTerm}
+                onAddClick={() => openModal('add')}
+            />
 
-            {/* ✅ Error state */}
             {error && (
-                <div className="alert alert-error mx-5 mt-4">
+                <div className="alert alert-error mx-4 mt-4">
                     <span>{error}</span>
                 </div>
             )}
 
-            <div className="p-5 space-y-10">
-                {groupedRooms.length === 0 ? (
-                    <div className="text-center text-gray-400 py-20">
-                        <p className="text-xl">No rooms found</p>
-                        <button
-                            className="btn btn-primary mt-4"
-                            onClick={() => handleOpen('add')}
-                        >
-                            Add First Room
-                        </button>
-                    </div>
-                ) : (
-                    groupedRooms.map(({ propertyId, rooms }) => {
-                        // ✅ Backend provides propertyName & location
-                        const propertyName = rooms[0]?.propertyName || propertyId;
-                        const location = rooms[0]?.location || 'Unknown Location';
+            {filteredProps.length === 0 ? (
+                <div className="text-center text-gray-400 py-20">
+                    <p className="text-xl">No properties found</p>
+                    <button
+                        className="btn btn-primary mt-4"
+                        onClick={() => openModal('add')}
+                    >
+                        Add First Property
+                    </button>
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 px-4">
+                    {filteredProps.map((property) => (
+                        <PropertyCard
+                            key={property._id}
+                            property={property}
+                            onEdit={() => openModal('edit', property)}
+                        />
+                    ))}
+                </div>
+            )}
 
-                        return (
-                            <div key={propertyId}>
-                                <h2 className="text-3xl font-semibold mb-1">
-                                    {propertyName}
-                                </h2>
-                                <p className="text-gray-400 mb-4">{location}</p>
+            {isModalOpen && (
+                <dialog open className="modal">
+                    <div className="modal-box">
+                        <h3 className="font-bold text-lg py-4">
+                            {mode === 'edit' ? 'Edit Property' : 'Add New Property'}
+                        </h3>
+                        <form onSubmit={handleSubmit}>
+                            <label className="input input-bordered my-2 flex items-center gap-2">
+                                Property Name
+                                <input
+                                    type="text"
+                                    className="grow"
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    required
+                                />
+                            </label>
+                            <label className="input input-bordered my-2 flex items-center gap-2">
+                                Location
+                                <input
+                                    type="text"
+                                    className="grow"
+                                    value={location}
+                                    onChange={(e) => setLocation(e.target.value)}
+                                    required
+                                />
+                            </label>
 
-                                <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                                    {rooms.map(room => (
-                                        <div
-                                            key={room._id}
-                                            onClick={() => handleOpen('edit', room)}
-                                        >
-                                            <RoomCard room={room} />
-                                        </div>
-                                    ))}
-                                </div>
+                            <div className="modal-action justify-between">
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    onClick={closeModal}
+                                >
+                                    ✕ Cancel
+                                </button>
+                                <button type="submit" className="btn btn-success">
+                                    {mode === 'edit' ? 'Save Changes' : 'Add Property'}
+                                </button>
                             </div>
-                        );
-                    })
-                )}
-            </div>
-
-            <ModalForm
-                isOpen={isOpen}
-                OnSubmit={handleSubmit}
-                onClose={() => setIsOpen(false)}
-                mode={modalMode}
-                clientData={roomData}
-            />
+                        </form>
+                    </div>
+                </dialog>
+            )}
         </>
     );
 }
