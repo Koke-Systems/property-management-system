@@ -19,55 +19,31 @@ export default function Properties() {
     const [error, setError] = useState(null);
 
     // ================================================================
-    // FETCH PROPERTIES + ROOM SUMMARY
+    // FETCH PROPERTIES (only — rooms summary will come later)
     // ================================================================
     const fetchProperties = async () => {
         try {
             setLoading(true);
 
-            // ✅ Fetch both in parallel using `api` (JWT attached)
-            const [propertiesRes, summaryRes] = await Promise.all([
-                api.get('/api/properties'),
-                api.get('/api/rooms/availability-summary'),
-            ]);
+            const propertiesRes = await api.get('/api/properties');
 
             console.log('📦 Properties raw:', propertiesRes.data);
-            console.log('📦 Summary raw:', summaryRes.data);
 
             // ✅ Handle both response shapes (array OR { properties: [...] })
             const propertiesArray = Array.isArray(propertiesRes.data)
                 ? propertiesRes.data
                 : propertiesRes.data.properties || [];
 
-            const summaryArray = Array.isArray(summaryRes.data)
-                ? summaryRes.data
-                : summaryRes.data.summary || [];
+            // ✅ Attach empty stats placeholders so PropertyCard doesn't break
+            const propertiesWithStats = propertiesArray.map((prop) => ({
+                ...prop,
+                totalRooms: 0,
+                availableRooms: 0,
+                occupiedRooms: 0,
+                roomTypes: [],
+            }));
 
-            // ✅ Build map
-            const propertyMap = new Map();
-
-            propertiesArray.forEach((prop) => {
-                propertyMap.set(prop._id, {
-                    ...prop,
-                    totalRooms: 0,
-                    availableRooms: 0,
-                    occupiedRooms: 0,
-                    roomTypes: [],
-                });
-            });
-
-            // ✅ Merge summary data
-            summaryArray.forEach((summary) => {
-                const property = propertyMap.get(summary.propertyId);
-                if (property) {
-                    property.totalRooms = summary.totalRooms || 0;
-                    property.availableRooms = summary.availableRooms || 0;
-                    property.occupiedRooms = summary.occupiedRooms || 0;
-                    property.roomTypes = summary.roomTypes || [];
-                }
-            });
-
-            setProperties(Array.from(propertyMap.values()));
+            setProperties(propertiesWithStats);
             setError(null);
 
         } catch (err) {
@@ -124,7 +100,6 @@ export default function Properties() {
                     propertyData
                 );
 
-                // ✅ Backend returns { success, property } — extract
                 const updatedProp = res.data.property || res.data;
 
                 setProperties((prev) =>
@@ -137,7 +112,6 @@ export default function Properties() {
             } else {
                 const res = await api.post('/api/properties', propertyData);
 
-                // ✅ Backend returns { success, property } — extract
                 const newProp = res.data.property || res.data;
 
                 setProperties((prev) => [
